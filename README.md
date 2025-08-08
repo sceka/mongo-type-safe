@@ -1,6 +1,6 @@
 # mongo-type-safe
 
-A type-safe MongoDB wrapper for Node.js using Zod schemas and TypeScript. Get compile-time safety for all your MongoDB CRUD operations, with a familiar API and zero runtime overhead.
+Get compile-time safety for all your MongoDB CRUD operations, plus optional runtime validation using Zod. Runtime checks are enabled by default for extra safety, but can be disabled for zero runtime overhead.
 
 ---
 
