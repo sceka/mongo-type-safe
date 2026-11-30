@@ -16,7 +16,7 @@ describe("validateUpdate", () => {
 	});
 
 	it("should allow valid $unset", () => {
-		expect(() => validateUpdate({ $unset: { name: "" } }, schema)).not.toThrow();
+		expect(() => validateUpdate({ $unset: { age: "" } }, schema)).not.toThrow();
 	});
 
 	it("should throw on invalid $unset key", () => {
@@ -66,7 +66,7 @@ describe("validateFilterOptions", () => {
 	});
 
 	it("should throw on invalid operator", () => {
-		expect(() => validateFilterOperators({ $foo: { name: 12 } }));
+		expect(() => validateFilterOperators({ $foo: { name: 12 } })).toThrow();
 	});
 });
 
@@ -109,7 +109,7 @@ describe("validateFilter", () => {
 		expect(() => validateFilter({ name: { $regex: "Marko" } }, schema)).toThrow();
 	});
 
-	it("accepts $or, $and, and $not with valid filters", () => {
+	it("accepts $or, $and, and field-level $not with valid filters", () => {
 		expect(() =>
 			validateFilter({ $or: [{ name: "Marko" }, { age: { $lt: 30 } }] }, schema)
 		).not.toThrow();
@@ -118,7 +118,7 @@ describe("validateFilter", () => {
 			validateFilter({ $and: [{ name: { $ne: "Ana" } }, { age: { $gte: 18 } }] }, schema)
 		).not.toThrow();
 
-		expect(() => validateFilter({ $not: { age: { $lt: 18 } } }, schema)).not.toThrow();
+		expect(() => validateFilter({ age: { $not: { $lt: 18 } } }, schema)).not.toThrow();
 	});
 
 	it("rejects filters with unknown fields", () => {

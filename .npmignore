@@ -1,10 +1,14 @@
 # TypeScript source files
 src/
 __tests__/
+type-tests/
+DEVELOPMENT-PLAN.txt
 example.ts
 
 # Build configs
 tsconfig.json
+tsconfig.type-tests.json
+tsconfig.test.json
 jest.config.js
 
 # Tests

@@ -2,9 +2,10 @@ import {
 	Collection,
 	InsertOneOptions,
 	UpdateOptions,
+	UpdateFilter,
 	OptionalUnlessRequiredId,
 	Filter,
-	UpdateFilter,
+	Document,
 	FindOptions,
 	FindOneAndReplaceOptions,
 	ReplaceOptions,
@@ -14,16 +15,16 @@ import {
 	CountDocumentsOptions,
 	EstimatedDocumentCountOptions
 } from "mongodb";
-import { ZodObject } from "zod";
-import type { Schema, TypeOf } from "zod";
-import { validateFilter, validateOrThrow, validateUpdate } from "./util/validate";
+import type { AnyZodObject, TypeOf } from "zod";
+import { validateFilter, validateOrThrow } from "./util/validate";
+import { validateUpdate } from "./validation/update";
 import { CreateSafeCollectionOptions, SafeUpdate, TypedFilter } from "./util/types";
 
-type StrictFilter<T> = {
-	[P in keyof T]?: T[P] extends object ? StrictFilter<T[P]> : T[P];
-};
+export type { FieldPath, PathValue, UpdateFieldPath } from "./types/paths";
+export type { TypedFilter, FilterOperators } from "./types/filter";
+export type { SafeUpdate } from "./types/update";
 
-export function createSafeCollection<TSchema extends ZodObject<any>>(
+export function createSafeCollection<TSchema extends AnyZodObject>(
 	collection: Collection<TypeOf<TSchema>>,
 	schema: TSchema,
 	{ strict = true }: CreateSafeCollectionOptions = {}
@@ -53,12 +54,9 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 			update: SafeUpdate<TypeOf<TSchema>>,
 			options?: UpdateOptions
 		) {
-			if (strict) {
-				validateFilter(filter, schema);
-				validateUpdate(update, schema);
-			}
-
-			return collection.updateOne(filter as Filter<TypeOf<TSchema>>, update, options);
+			if (strict) validateFilter(filter, schema);
+			const validated = (strict ? validateUpdate(update, schema) : update) as UpdateFilter<TypeOf<TSchema>>;
+			return collection.updateOne(filter as Filter<TypeOf<TSchema>>, validated, options);
 		},
 
 		/**
@@ -69,14 +67,11 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 			update: SafeUpdate<TypeOf<TSchema>>,
 			options?: FindOneAndUpdateOptions
 		) {
-			if (strict) {
-				validateFilter(filter, schema);
-				validateUpdate(update, schema);
-			}
-
+			if (strict) validateFilter(filter, schema);
+			const validated = (strict ? validateUpdate(update, schema) : update) as UpdateFilter<TypeOf<TSchema>>;
 			return options
-				? collection.findOneAndUpdate(filter as Filter<TypeOf<TSchema>>, update, options)
-				: collection.findOneAndUpdate(filter as Filter<TypeOf<TSchema>>, update);
+				? collection.findOneAndUpdate(filter as Filter<TypeOf<TSchema>>, validated, options)
+				: collection.findOneAndUpdate(filter as Filter<TypeOf<TSchema>>, validated);
 		},
 
 		/**
@@ -87,11 +82,9 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 			update: SafeUpdate<TypeOf<TSchema>>,
 			options?: UpdateOptions
 		) {
-			if (strict) {
-				validateFilter(filter, schema);
-				validateUpdate(update, schema);
-			}
-			return collection.updateMany(filter as Filter<TypeOf<TSchema>>, update, options);
+			if (strict) validateFilter(filter, schema);
+			const validated = (strict ? validateUpdate(update, schema) : update) as UpdateFilter<TypeOf<TSchema>>;
+			return collection.updateMany(filter as Filter<TypeOf<TSchema>>, validated, options);
 		},
 
 		/**
@@ -105,42 +98,42 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 		/**
 		 * Finds all documents matching the filter.
 		 */
-		find(filter: StrictFilter<TypeOf<TSchema>>, options?: FindOptions<TypeOf<TSchema>>) {
+		find(filter: TypedFilter<TypeOf<TSchema>>, options?: FindOptions<TypeOf<TSchema>>) {
 			if (strict) validateFilter(filter, schema);
-			return collection.find(filter, options);
+			return collection.find(filter as Filter<TypeOf<TSchema>>, options);
 		},
 
 		/**
 		 * Deletes a single document matching the filter.
 		 */
-		deleteOne(filter: StrictFilter<TypeOf<TSchema>>, options?: FindOptions<TypeOf<TSchema>>) {
+		deleteOne(filter: TypedFilter<TypeOf<TSchema>>, options?: FindOptions<TypeOf<TSchema>>) {
 			if (strict) validateFilter(filter, schema);
-			return collection.deleteOne(filter, options);
+			return collection.deleteOne(filter as Filter<TypeOf<TSchema>>, options);
 		},
 
 		/**
 		 * Deletes multiple documents matching the filter.
 		 */
-		deleteMany(filter: StrictFilter<TypeOf<TSchema>>, options?: FindOptions<TypeOf<TSchema>>) {
+		deleteMany(filter: TypedFilter<TypeOf<TSchema>>, options?: FindOptions<TypeOf<TSchema>>) {
 			if (strict) validateFilter(filter, schema);
-			return collection.deleteMany(filter, options);
+			return collection.deleteMany(filter as Filter<TypeOf<TSchema>>, options);
 		},
 
 		/**
 		 * Deletes a single document matching the filter and returns it.
 		 */
-		findOneAndDelete(filter: StrictFilter<TypeOf<TSchema>>, options?: FindOneAndDeleteOptions) {
+		findOneAndDelete(filter: TypedFilter<TypeOf<TSchema>>, options?: FindOneAndDeleteOptions) {
 			if (strict) validateFilter(filter, schema);
 			return options
-				? collection.findOneAndDelete(filter, options)
-				: collection.findOneAndDelete(filter);
+				? collection.findOneAndDelete(filter as Filter<TypeOf<TSchema>>, options)
+				: collection.findOneAndDelete(filter as Filter<TypeOf<TSchema>>);
 		},
 
 		/**
 		 * Replaces a single document matching the filter with a new document.
 		 */
 		replaceOne(
-			filter: StrictFilter<TypeOf<TSchema>>,
+			filter: TypedFilter<TypeOf<TSchema>>,
 			newDocument: TypeOf<TSchema>,
 			options?: ReplaceOptions
 		) {
@@ -148,14 +141,14 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 				validateFilter(filter, schema);
 				validateOrThrow(schema, newDocument);
 			}
-			return collection.replaceOne(filter, newDocument, options);
+			return collection.replaceOne(filter as Filter<TypeOf<TSchema>>, newDocument, options);
 		},
 
 		/**
 		 * Finds a single document matching the filter, replaces it with a new document, and returns it.
 		 */
 		findOneAndReplace(
-			filter: StrictFilter<TypeOf<TSchema>>,
+			filter: TypedFilter<TypeOf<TSchema>>,
 			newDocument: TypeOf<TSchema>,
 			options?: FindOneAndReplaceOptions
 		) {
@@ -164,8 +157,8 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 				validateOrThrow(schema, newDocument);
 			}
 			return options
-				? collection.findOneAndReplace(filter, newDocument, options)
-				: collection.findOneAndReplace(filter, newDocument);
+				? collection.findOneAndReplace(filter as Filter<TypeOf<TSchema>>, newDocument, options)
+				: collection.findOneAndReplace(filter as Filter<TypeOf<TSchema>>, newDocument);
 		},
 
 		/**
@@ -182,9 +175,9 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 		/**
 		 * Counts the number of documents matching the filter.
 		 */
-		countDocuments(filter?: StrictFilter<TypeOf<TSchema>>, options?: CountDocumentsOptions) {
+		countDocuments(filter?: TypedFilter<TypeOf<TSchema>>, options?: CountDocumentsOptions) {
 			if (filter && strict) validateFilter(filter, schema);
-			return collection.countDocuments(filter, options);
+			return collection.countDocuments(filter as Filter<TypeOf<TSchema>> | undefined, options);
 		},
 
 		/**
@@ -199,7 +192,7 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 		 */
 		distinct<Key extends keyof TypeOf<TSchema>>(
 			key: Key,
-			filter?: StrictFilter<TypeOf<TSchema>>
+			filter?: TypedFilter<TypeOf<TSchema>>
 		) {
 			if (filter && strict) validateFilter(filter, schema);
 
@@ -208,7 +201,7 @@ export function createSafeCollection<TSchema extends ZodObject<any>>(
 			}
 
 			return filter
-				? collection.distinct(key as string, filter)
+				? collection.distinct(key as string, filter as Filter<TypeOf<TSchema>>)
 				: collection.distinct(key as string);
 		}
 	};

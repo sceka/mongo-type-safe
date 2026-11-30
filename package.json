@@ -1,11 +1,18 @@
 {
 	"name": "mongo-type-safe",
-	"version": "1.0.7",
+	"version": "2.0.0",
 	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
+	"files": [
+		"dist",
+		"CHANGELOG.md"
+	],
 	"scripts": {
 		"test": "jest",
-		"build": "tsc"
+		"build": "tsc",
+		"prepack": "npm run test:types && npm run build",
+		"test:types": "tsc --project tsconfig.type-tests.json",
+		"test:unit": "jest --runInBand --runTestsByPath __tests__/validateFunctions.test.ts __tests__/model.test.ts __tests__/nestedFilters.test.ts __tests__/schemaPaths.test.ts __tests__/nestedUpdates.test.ts"
 	},
 	"keywords": [
 		"mongodb",
