@@ -80,7 +80,7 @@ describe("typed nested update validation", () => {
 		{ $min: { "stats.views": "one" } },
 		{ $max: { "stats.nullable": 1 } },
 		{ $setOnInsert: { "profile.address.city": 1 } },
-		{ $push: { tags: "typescript" } },
+		{ $push: { tags: 42 } },
 		{ name: "Marko" },
 		{ $set: null },
 		{ $set: [] },

@@ -5,6 +5,6 @@
 		"rootDir": ".",
 		"declaration": false
 	},
-	"include": ["src/**/*.ts", "type-tests/**/*.ts"],
+	"include": ["src/**/*.ts", "type-tests/**/*.ts", "examples/**/*.ts"],
 	"exclude": []
 }

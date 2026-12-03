@@ -1,6 +1,27 @@
 import { z } from "zod";
 import { unwrapSchema } from "./schema-paths";
 
+/** Whether undefined belongs to the stored output, rather than merely being accepted as input. */
+export function canOmitSchema(schema: z.ZodTypeAny, ancestors = new Set<z.ZodTypeAny>()): boolean {
+	if (ancestors.has(schema)) return false;
+	const next = new Set(ancestors).add(schema);
+	if (schema instanceof z.ZodDefault) return false;
+	if (schema instanceof z.ZodOptional || schema instanceof z.ZodUndefined ||
+		schema instanceof z.ZodVoid || schema instanceof z.ZodAny || schema instanceof z.ZodUnknown) return true;
+	if (schema instanceof z.ZodNullable || schema instanceof z.ZodBranded || schema instanceof z.ZodReadonly) {
+		return canOmitSchema(schema.unwrap(), next);
+	}
+	if (schema instanceof z.ZodCatch) return canOmitSchema(schema.removeCatch(), next);
+	if (schema instanceof z.ZodLazy) return canOmitSchema(schema.schema, next);
+	if (schema instanceof z.ZodEffects && schema._def.effect.type === "refinement") {
+		return canOmitSchema(schema.innerType(), next);
+	}
+	if (schema instanceof z.ZodUnion) {
+		return (schema.options as z.ZodTypeAny[]).some(option => canOmitSchema(option, next));
+	}
+	return false;
+}
+
 /** Check all value variants, with nullable comparisons allowed only for filters. */
 export function everySchemaVariant(
 	schema: z.ZodTypeAny,

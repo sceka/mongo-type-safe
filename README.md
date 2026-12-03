@@ -1,396 +1,269 @@
 # mongo-type-safe
 
-Get compile-time safety for all your MongoDB CRUD operations, plus optional runtime validation using Zod. Runtime checks are enabled by default for extra safety, but can be disabled for zero runtime overhead.
+MongoDB collections with TypeScript inference and Zod validation. Define a schema
+once, use familiar CRUD methods, and add audits or cursor pagination when needed.
 
----
-
-## Features
-
--   **Type-safe CRUD**: Compile-time type checking for all MongoDB operations
--   **Zod integration**: Use your Zod schemas as the single source of truth
--   **With runtime validation**: Enforces schema correctness at both compile-time and runtime using Zod.
--   **Familiar API**: Mirrors the official MongoDB Node.js driver
--   **Typed nested filters**: Check dotted object paths and their values in TypeScript and at runtime
--   **Typed nested updates**: Validate assignments, numeric increments and removal of optional fields
-
----
-
-## Installation
+## Install
 
 ```bash
-npm install mongo-type-safe zod@^3.25.75 mongodb@^6.17.0
+npm install mongo-type-safe
 ```
 
-Version 2 uses **Zod 3** and the **MongoDB Node.js driver 6**. Zod 4 schemas are
-not supported by this release. See [CHANGELOG.md](./CHANGELOG.md) for migration notes.
+Includes **Zod 3** and the **MongoDB Node.js driver 6** as dependencies. Import the
+compatible `z` schema builder from this package. Existing Zod 3 schemas are also
+supported; Zod 4 schemas are not.
 
----
+Version 3 includes setup and CRUD helpers, typed array updates, versioned writes,
+audits and pagination. Upgrading from version 2? Read the
+[migration guide](./docs/migration-v3.md) for changes to document inputs and parsing.
 
-## Quick Start
+## Quick start
 
-### 1. Recommended: Initialize db before importing models (Mongoose-like pattern)
-
-**db.ts**
-
-```typescript
-import { MongoClient } from "mongodb";
-export const client = new MongoClient("mongodb://localhost:27017");
-```
-
-**index.ts (entrypoint of your app)**
+Connect once and pass a schema directly to `db.collection()`. No document
+interface, `z.infer`, driver collection generic, or model registration is needed.
 
 ```typescript
-import { client } from "./db";
-await client.connect(); // Ensure connection before importing models
-export const db = client.db("test-db");
-
-// ...rest of your app
-```
-
-**userModel.ts**
-
-```typescript
-import { z } from "zod";
-import { createSafeCollection } from "mongo-type-safe";
-import { db } from "./index"; // or "./db" if you export db there
-
-export const userSchema = z.object({
-	name: z.string(),
-	age: z.number().optional(),
-	email: z.string().email()
-});
-
-export const safeUsers = createSafeCollection(db.collection("users"), userSchema);
-```
-
-**Anywhere in your app:**
-
-```typescript
-import { safeUsers } from "./userModel";
-
-await safeUsers.insertOne({ name: "Marko", email: "marko@example.com" });
-const user = await safeUsers.findOne({ name: "Marko" });
-```
-
-> **Note:** This pattern ensures that your models always have a ready-to-use, type-safe collection. Just make sure the db connection is established before any model is imported.
-
----
-
-### 2. Model-only approach (if you want to create the collection on demand)
-
-**userModel.ts**
-
-```typescript
-import { z } from "zod";
-
-export const userSchema = z.object({
-	name: z.string(),
-	age: z.number().optional(),
-	email: z.string().email()
-});
-```
-
-**In your route/service/handler:**
-
-```typescript
-import { MongoClient } from "mongodb";
-import { createSafeCollection } from "mongo-type-safe";
-import { userSchema } from "./userModel";
+import { connect, z } from "mongo-type-safe";
 
 async function main() {
-	const client = new MongoClient("mongodb://localhost:27017");
-	await client.connect();
-	const db = client.db("test-db");
+  const db = await connect("mongodb://127.0.0.1:27017/my-app");
 
-	// Create the type-safe collection on demand
-	const safeUsers = createSafeCollection(db.collection("users"), userSchema);
+  try {
+    const users = db.collection("users", z.object({
+      name: z.string().trim().min(1),
+      email: z.string().email(),
+      profile: z.object({ city: z.string(), bio: z.string().optional() }),
+      views: z.number().int().nonnegative().default(0),
+      createdAt: z.date().default(() => new Date())
+    }));
 
-	await safeUsers.insertOne({ name: "Marko", email: "marko@example.com" });
-	const user = await safeUsers.findOne({ name: "Marko" });
-	await safeUsers.updateOne({ name: "Marko" }, { $set: { age: 30 } });
-	await safeUsers.deleteOne({ name: "Marko" });
+    const { insertedId } = await users.insertOne({
+      name: "  Marko  ",
+      email: "marko@example.com",
+      profile: { city: "Bar" }
+    });
 
-	client.close();
+    // name is stored as "Marko"; views and createdAt receive their defaults.
+    const user = await users.findById(insertedId);
+    const list = await users.findMany({ "profile.city": "Bar" }, { limit: 20 });
+    console.log(user, list);
+  } finally {
+    await db.close();
+  }
 }
 
-main();
+main().catch(console.error);
 ```
 
----
+`findMany()` returns an array. `find()` returns the driver's cursor for streaming,
+sorting and other cursor operations. Both, and `findOne()`, accept an omitted
+filter. Deletions and updates require an explicit filter.
 
-### 3. Model exports ready-to-use collection (if you have a global db instance)
+## Everyday operations
 
-**userModel.ts**
+These examples use the `users` collection above, while its connection is open.
+
+Use the helpers for common reads and assignments:
 
 ```typescript
-import { z } from "zod";
-import { createSafeCollection } from "mongo-type-safe";
-import { db } from "./db"; // your global db instance
-
-export const userSchema = z.object({
-	name: z.string(),
-	age: z.number().optional(),
-	email: z.string().email()
-});
-
-export const safeUsers = createSafeCollection(db.collection("users"), userSchema);
+const user = await users.findById(id); // Document or null.
+await users.patchById(id, { name: "Marko", "profile.city": "Budva" });
+await users.patchOne({ email: "marko@example.com" }, { name: "Marko" });
+await users.deleteById(id);
 ```
 
-**Anywhere in your app:**
+`id` has the type of `insertedId`: `ObjectId` unless the schema declares another
+identifier type. Strings are not automatically converted to ObjectId. Helpers
+also work when destructured: `const { findById, patchById } = users`.
+
+Patches assign only the supplied fields with `$set`. A dotted path changes one
+child; `{ profile: { city: "Budva" } }` replaces the whole `profile` object.
+Empty patches are rejected. Patches and deletes return the driver's write result,
+including `matchedCount` / `modifiedCount` or `deletedCount`, rather than a document.
+For increments and other atomic operators, use the standard update methods:
 
 ```typescript
-import { safeUsers } from "./userModel";
-
-await safeUsers.insertOne({ name: "Marko", email: "marko@example.com" });
-const user = await safeUsers.findOne({ name: "Marko" });
-```
-
----
-
-## Strict mode (optional)
-
-By default, `createSafeCollection` **validates all filters and update objects at runtime** using the Zod schema you provide. This helps catch bugs early and keeps your data access safe and predictable.
-
-### ✅ Default behavior (`strict: true`)
-
-Runtime validation ensures only valid filter/update structures are allowed:
-
-```typescript
-const users = createSafeCollection(collection, userSchema);
-
-await users.insertOne({ name: "Marko", age: 23 }); // ✅ OK
-
-// 👇 TypeScript would normally catch this at compile time,
-// but we use `as any` to simulate invalid data at runtime.
-await users.insertOne({ name: 23 as any, age: "Marko" as any }); // ❌ Throws: Invalid document: expected string, received number
-```
-
-NOTE: as any is used to bypass TypeScript so we can demonstrate runtime validation. Without it, TypeScript would block the error before runtime.
-
-### ✅ Disable validation (`strict: false`)
-
-```typescript
-const users = createSafeCollection(collection, userSchema, { strict: false });
-
-await users.insertOne({ name: "Marko", age: 23 }); // ✅ allowed
-
-// 👇 Still compiles because we forced the types,
-// but now no runtime validation is applied either.
-await users.insertOne({ name: 23 as any, age: "Marko" as any }); // ✅ no error thrown
-```
-
-## API Overview
-
-All methods are type-safe and mirror the MongoDB driver:
-
--   `insertOne(doc, options?)`
--   `insertMany(docs, options?)`
--   `findOne(filter, options?)`
--   `find(filter, options?)`
--   `updateOne(filter, update, options?)`
--   `updateMany(filter, update, options?)`
--   `deleteOne(filter, options?)`
--   `deleteMany(filter, options?)`
--   `replaceOne(filter, newDocument, options?)`
--   `findOneAndUpdate(filter, update, options?)`
--   `findOneAndReplace(filter, newDocument, options?)`
--   `findOneAndDelete(filter, options?)`
--   `countDocuments(filter?, options?)`
--   `estimatedDocumentCount(options?)`
--   `distinct(key, filter?)`
--   `aggregate(pipeline, options?)`
-
-See the source for full method signatures and JSDoc documentation.
-
----
-
-## Type Safety
-
--   All filters, updates, and documents are checked at compile time against your Zod schema.
--   Invalid field names or types will cause TypeScript errors before you run your code.
-
----
-
-## Typed nested filters
-
-Use MongoDB dot notation to query a field inside an embedded object. The path
-and its value are checked against your Zod schema:
-
-```typescript
-import { z } from "zod";
-import { createSafeCollection, type TypedFilter } from "mongo-type-safe";
-
-const schema = z.object({
-	profile: z.object({
-		address: z.object({ city: z.string() })
-	}).optional(),
-	stats: z.object({ views: z.number() })
-});
-
-const users = createSafeCollection(db.collection<z.infer<typeof schema>>("users"), schema);
-
-const filter: TypedFilter<z.infer<typeof schema>> = {
-	"profile.address.city": { $in: ["Bar", "Podgorica"] },
-	"stats.views": { $gte: 10 }
-};
-
-await users.find(filter).toArray();
-await users.countDocuments({ "profile.address.city": "Bar" });
-await users.updateMany(filter, { $set: { stats: { views: 20 } } });
-
-// TypeScript errors: unknown path and incorrect value type.
-// users.find({ "profile.address.citty": "Bar" });
-// users.find({ "stats.views": { $gte: "ten" } });
-```
-
-The same filter type is used by every method that accepts a filter, including
-updates, deletes, replacements, counts and the filter argument of `distinct`.
-With `strict: true`, invalid paths and operands are rejected before calling the
-MongoDB driver. With `strict: false`, TypeScript checking remains enabled.
-
-### Operators
-
-- All fields: `$eq`, `$ne`, `$in`, `$nin`, `$exists` and field-level `$not`.
-- Strings, numbers and dates: `$gt`, `$gte`, `$lt` and `$lte`.
-- Strings: `$regex` with a `RegExp` operand.
-- Logical groups: nonempty `$and`, `$or` and `$nor` arrays, including nested groups.
-
-```typescript
-await users.find({
-	$or: [
-		{ "profile.address.city": { $regex: /^Bar$/ } },
-		{ "stats.views": { $not: { $lt: 100 } } }
-	]
-}).toArray();
-```
-
-`$not` belongs inside a field condition. Earlier versions accepted top-level
-`$not` during validation, although MongoDB does not support that query shape.
-Use a field-level `$not` or a `$nor` group instead. Unknown field operators are
-now rejected consistently, including in later logical branches.
-
-### Scope and limits
-
-- Paths contain at most **eight segments**, including the top-level field.
-  This bounds recursive schemas and TypeScript's type expansion.
-- Plain object fields support optional, nullable, default, catch, branded,
-  readonly, lazy and refinement wrappers. Object unions expose the known paths of their variants.
-- An optional or nullable parent does not make a required leaf nullable.
-  Use `$exists` to query missing fields.
-- Arrays, dates, BSON values, maps, sets and dynamic records are leaves.
-  Array indices, positional operators and paths through array elements are not supported.
-- Object-valued transforms, preprocessors and intersections are opaque to path
-  traversal. Use explicit `z.object` fields for dotted queries.
-- Schema keys containing dots, null characters, or a leading `$`, and empty
-  keys, are excluded from dotted paths.
-- Filters are forwarded unchanged. A whole embedded object uses MongoDB's
-  document equality semantics; a dotted path matches an individual field.
-- These rules describe **filter arguments**. See below for update payload rules.
-  Projection inference, aggregation stages and the `distinct` result key retain their existing APIs.
-
-`FieldPath<T>` and `PathValue<T, Path>` are also exported for reusable query utilities.
-
-## Typed nested updates
-
-`updateOne`, `updateMany` and `findOneAndUpdate` accept typed dotted paths in
-atomic update documents. For a schema with `profile.address.city: z.string()`,
-`profile.bio: z.string().optional()` and `stats.views: z.number()`:
-
-```typescript
+// TypeScript checks field names and value types, including dotted paths.
 await users.updateOne(
-	{ "profile.address.city": "Bar" },
-	{
-		$set: { "profile.address.city": "Budva" },
-		$inc: { "stats.views": 1 },
-		$unset: { "profile.bio": "" }
-	}
+  { "profile.city": "Bar" },
+  { $set: { "profile.city": "Budva" }, $inc: { views: 1 } }
 );
+
+// Only optional fields can be removed.
+await users.updateMany({}, { $unset: { "profile.bio": "" } });
+
+const count = await users.countDocuments({ views: { $gte: 10 } });
 ```
 
-The exported `SafeUpdate<T>` type can be used for reusable updates.
-`UpdateFieldPath<T>` exposes the supported paths without the driver's permissive
-string index signatures.
+For tags, favorites and lists of objects, use typed array updates:
 
-### Update rules
+```typescript
+const lists = db.collection("lists", z.object({ tags: z.array(z.string()).default([]) }));
+const { insertedId } = await lists.insertOne({});
 
-| Operator | Supported fields and values |
+await lists.updateOne({ _id: insertedId }, { $push: { tags: "typescript" } });
+await lists.updateOne({ _id: insertedId }, { $addToSet: { tags: { $each: ["typescript", "mongodb"] } } });
+await lists.updateOne({ _id: insertedId }, { $pullAll: { tags: ["old"] } });
+```
+
+Element types are checked, and Zod parses each item before sending it to MongoDB.
+`$addToSet` prevents new duplicates; it does not clean up existing duplicates.
+Array length constraints require a complete document check. See the
+[array update guide](./docs/arrays.md) for object items, supported modifiers and limits.
+
+When multiple users may edit the same document, opt in to versioned writes:
+
+```typescript
+const articles = db.collection("articles", z.object({
+  title: z.string(),
+  version: z.number().int().nonnegative().default(0)
+}));
+const guarded = articles.versioned("version");
+const { insertedId } = await articles.insertOne({ title: "Draft" });
+const article = await articles.findById(insertedId);
+
+if (article) {
+  const saved = await guarded.patchById(article._id, article.version, { title: "Published" });
+  console.log(saved.version); // 1; a second write with expected version 0 conflicts.
+}
+```
+
+The condition and version increment run in one atomic document update. A stale
+or missing document throws the exported `VersionConflictError`. All writers of
+that document must follow the same version protocol; ordinary CRUD writes remain
+available and do not advance versions automatically. See the
+[concurrent editing guide](./docs/versioning.md) for conflict handling and limits.
+
+For a bounded list, use pagination:
+
+```typescript
+const query = { sort: { createdAt: -1 as const }, limit: 20 };
+const first = await users.paginate(query);
+
+if (first.nextCursor !== null) {
+  const next = await users.paginate({ ...query, after: first.nextCursor });
+}
+```
+
+To inspect existing data without writing to it:
+
+```typescript
+const report = await users.audit({ maxDocuments: 10_000, sampleLimit: 5 });
+console.log(report.scanned, report.valid, report.invalid, report.samples);
+```
+
+## Already have a MongoClient?
+
+Wrap its `Db`; keep using your existing connection lifecycle:
+
+```typescript
+import { createSafeDb } from "mongo-type-safe";
+import { userSchema } from "./schemas/user";
+
+const db = createSafeDb(client.db("my-app"));
+const users = db.collection("users", userSchema);
+```
+
+`createSafeDb()` does not connect or close the supplied client. `connect()` owns
+its new client and provides `close()`. Use either once at application startup,
+then pass the database or collections to your services. Avoid opening a new
+connection for every request.
+
+If your application imports `MongoClient` or `ObjectId` directly, declare a
+compatible `mongodb@^6.17.0` dependency in that application.
+
+Connection configuration stays explicit:
+
+```typescript
+const db = await connect(uri, {
+  databaseName: "my-app",             // Optional override of the URI database.
+  clientOptions: { maxPoolSize: 10 },  // Native MongoClient options.
+  strict: true                       // Default; inherited by collections.
+});
+
+const users = db.collection("users", userSchema);
+const unchecked = db.collection("legacy", userSchema, { strict: false });
+```
+
+If no database name is supplied in the URI or options, the MongoDB driver uses
+its default database. `db.raw` exposes the native `Db` for indexes and other
+operations. A connection created with `connect()` also exposes its native `client`.
+
+## Existing collection wrappers
+
+The original API remains available:
+
+```typescript
+import { createSafeCollection } from "mongo-type-safe";
+
+const users = createSafeCollection(rawDb.collection("users"), userSchema);
+```
+
+You can adopt the database helper gradually. CRUD method names remain familiar:
+
+| Task | Methods |
 | --- | --- |
-| `$set` | Known paths with values matching the field schema |
-| `$inc` | Non-nullable numeric fields; a finite positive, negative or zero numeric delta |
-| `$unset` | Optional fields only; use `""`, `1` or `true` as the marker |
-| `$setOnInsert` | Known paths with matching values, including an explicitly modeled `_id` |
-| `$min`, `$max` | Non-nullable string, number or date fields with matching values |
+| Insert | `insertOne`, `insertMany` |
+| Read | `findById`, `findOne`, `findMany`, `find` |
+| Assign fields | `patchById`, `patchOne` |
+| Atomic update | `updateOne`, `updateMany`, `findOneAndUpdate` |
+| Replace | `replaceOne`, `findOneAndReplace` |
+| Delete | `deleteById`, `deleteOne`, `deleteMany`, `findOneAndDelete` |
+| Query utilities | `countDocuments`, `estimatedDocumentCount`, `distinct`, `aggregate` |
+| Inspect or page | `audit`, `paginate` |
+| Concurrent editing | `versioned(key).patchById`, `.updateById`, `.deleteById` |
 
-An optional parent does not make a required child optional: you may remove an
-optional `profile` object, but not its required `profile.address.city` field.
-Nullable fields remain required unless they are also optional. Fields with Zod
-defaults are required in the stored output and cannot be removed with `$unset`.
-An outer `.optional()` makes a defaulted field optional again.
+`insertMany` accepts native options such as `{ ordered: false }`. Use `find()` for
+a cursor, `paginate()` for bounded pages, or `findMany()` when an array fits your
+use case. Aggregation stages and projection result types are not inferred from Zod.
 
-`_id` is immutable outside `$setOnInsert`. Empty operator payloads, such as
-`{ $set: {} }`, are accepted as no-ops; an empty update document `{}` is rejected.
-Runtime validation also rejects overlapping paths, both across operators and
-within a single operator. For example, updating `profile` and
-`profile.address.city` together is a conflict.
+## Validation in brief
 
-### Parsing and limitations
+- Full-document writes accept schema **inputs**, apply defaults and transforms,
+  and send parsed copies. Reads are typed as stored **outputs**, including `_id`.
+- Filters and atomic updates check supported fields and operators. They do not
+  prove that the final document satisfies every cross-field or numeric constraint.
+- Normal reads are typed without full-document runtime validation. `audit()` checks
+  existing documents against the schema.
+- Runtime checks are enabled by default. `strict: false` bypasses CRUD parsing and
+  validation; supply already normalized data in that mode.
+- Nested paths have an eight-segment limit. Arrays, dynamic records and some opaque
+  schemas have additional limits. See the guides before using advanced schemas.
+## Guides
 
-With runtime validation enabled, assignment values are parsed with their Zod
-field schemas. The parsed values, including supported defaults and transforms,
-are sent to MongoDB in a new update object; the caller's object is not mutated.
-Unknown dotted paths are rejected. For whole-object replacements, the original
-Zod schema controls whether unknown properties are stripped or rejected.
+- [Filters, nested updates and identifiers](./docs/queries.md)
+- [Validation, defaults and transforms](./docs/validation.md)
+- [Typed array updates](./docs/arrays.md)
+- [Preventing lost edits with versioned writes](./docs/versioning.md)
+- [Upgrading from version 2](./docs/migration-v3.md)
+- [Auditing existing data](./docs/auditing.md)
+- [Pagination, tokens and indexes](./docs/pagination.md)
+- [Migration and release notes](./CHANGELOG.md)
 
-TypeScript assignment types describe stored output values, as in the existing
-insert API. Type-changing transforms therefore need schemas whose accepted
-inputs also cover those values. Explicit `undefined` values are rejected at
-runtime; use `$unset` for optional fields. TypeScript's treatment of explicit
-`undefined` in optional properties depends on `exactOptionalPropertyTypes` in
-the consuming project's configuration.
+## Run the example and checks
 
-Update paths use the same eight-segment limit as filters. Arrays and dynamic
-records can be replaced as a whole; element/index/positional updates are not
-supported. Union-valued fields must also be replaced as a whole, so a dotted
-write cannot independently change a variant's discriminator or payload.
-
-Validation checks the patch, without reading existing documents. It cannot
-guarantee the final document satisfies numeric bounds, cross-field refinements
-or all required fields during an upsert. For example, an increment delta is not
-checked against the counter's minimum: a field with `.min(10)` can be incremented
-by `1`. MongoDB may reject traversal through a stored `null` parent. Use database
-validation or application-level checks when final-document invariants matter.
-
-`strict: false` bypasses runtime update validation and parsing and forwards the
-original update object. Compile-time checking remains enabled.
-
-## Development checks
+From this source checkout, with a disposable local MongoDB server:
 
 ```bash
 npm ci
+npm run example
+```
+
+The example uses `mongodb://127.0.0.1:27017/mongo_type_safe_example`. Set
+`MONGODB_URI` to change it. It inserts an example user and demonstrates reads,
+an update, pagination and an audit. Source: [examples/quickstart.ts](./examples/quickstart.ts).
+
+```bash
 npm run build
 npm run test:types
 npm run test:unit
+npm test -- --runInBand
 ```
 
-`test:types` checks valid calls and calls marked with `@ts-expect-error`; it fails
-if an invalid path or value stops producing a compiler error. The build emits
-JavaScript and `.d.ts` declarations into `dist`.
-
-Run `npm test -- --runInBand` for the complete suite. Integration tests require
-a local MongoDB instance on `mongodb://localhost:27017`. The original integration
-tests modify the `test-db` database; use a disposable test server.
-
-## Zod Integration
-
--   Use your Zod schemas to define the shape of your documents.
--   The wrapper automatically infers TypeScript types from your Zod schema.
-
----
+The full suite requires MongoDB on `mongodb://localhost:27017`. Original integration
+tests modify `test-db`; use a disposable server. Type checks cover the runnable
+example and expected compiler errors. Builds emit JavaScript and declarations to `dist`.
 
 ## License
 
-MIT
-
-```
-
-```
+[MIT](./LICENSE)

@@ -3,6 +3,7 @@ import { updateOperators } from "../types/update";
 import type { SafeUpdate, UpdateOperator } from "../types/update";
 import { getUpdateFields } from "./update-fields";
 import type { UpdateField } from "./update-fields";
+import { parseArrayUpdate } from "./array-update";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -21,6 +22,9 @@ function validateOperand(operator: UpdateOperator, path: string, value: unknown,
 		return value;
 	}
 	if (value === undefined) fail(operator, path, "undefined is not a stored value; use $unset for optional fields");
+	if (operator === "$push" || operator === "$addToSet" || operator === "$pullAll") {
+		return parseArrayUpdate(operator, path, value, field.element);
+	}
 	if (operator === "$inc") {
 		if (!field.numeric) fail(operator, path, "expected a non-nullable numeric field");
 		if (typeof value !== "number" || !Number.isFinite(value)) fail(operator, path, "expected a finite number");

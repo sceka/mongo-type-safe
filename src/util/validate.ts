@@ -1,8 +1,9 @@
-import { ZodError, ZodObject, ZodRawShape, ZodSchema } from "zod";
+import { ZodError, ZodObject, ZodRawShape } from "zod";
+import type { ZodTypeAny, output } from "zod";
 import { createFilterSchema, formatZodErrors, isAllowedOperator } from "./helper";
 export { validateUpdate } from "../validation/update";
 
-export function validateOrThrow<T>(schema: ZodSchema<T>, data: unknown): T {
+export function validateOrThrow<TSchema extends ZodTypeAny>(schema: TSchema, data: unknown): output<TSchema> {
 	try {
 		return schema.parse(data);
 	} catch (err) {
@@ -34,6 +35,14 @@ export function validateFilterOperators(filter: unknown): void {
 export function validateFilter<T extends ZodObject<ZodRawShape>>(filter: unknown, schema: T) {
 	const filterSchema = createFilterSchema(schema);
 	const parsed = filterSchema.safeParse(filter);
+	if (!parsed.success) {
+		throw new Error("Invalid filter: " + parsed.error.message);
+	}
+	return filter;
+}
+
+export async function validateFilterAsync<T extends ZodObject<ZodRawShape>>(filter: unknown, schema: T) {
+	const parsed = await createFilterSchema(schema, "async").safeParseAsync(filter);
 	if (!parsed.success) {
 		throw new Error("Invalid filter: " + parsed.error.message);
 	}

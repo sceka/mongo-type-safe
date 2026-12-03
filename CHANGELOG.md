@@ -1,5 +1,42 @@
 # Changelog
 
+## 3.0.0 — 2026-12-02
+
+### Features and fixes
+
+- Add opt-in optimistic concurrency through `collection.versioned(key)` with conditional patches, atomic updates and deletes.
+- Export `VersionConflictError` and typed versioned options/results; atomically advance validated integer versions without upserts.
+- Add a concurrent editing guide, runnable example and tests for competing writers, stale deletes and missing documents.
+- Add typed `$push`, `$addToSet` and `$pullAll` updates for array fields, including nested paths.
+- Support `$each`, readonly operands and per-item Zod parsing without mutating caller data.
+- Add array update documentation, a runnable example, compiler checks and MongoDB integration tests.
+- Add `findById`, `patchOne`, `patchById` and `deleteById` helpers with inferred identifier and field types.
+- Export `Patch<T>` for reusable field assignments; patches reuse existing `$set` validation.
+- Export the compatible `z` builder so basic usage needs one package and one import.
+- Add `connect()` and `createSafeDb()` with schema-inferred collections and explicit connection ownership.
+- Add `findMany()` and optional empty filters for `find()` and `findOne()`.
+- Include implicit ObjectId identifiers in typed filters without requiring a schema field.
+- Accept Zod inputs for full-document writes and persist parsed defaults/transforms; preserve implicit identifiers.
+- Forward `insertMany` driver options and add a runnable quick start with focused documentation guides.
+- Add typed keyset pagination with compound sorting, `_id` tie-breaking and validated continuation tokens.
+- Support page-size limits, cancellation and token binding to collection/filter/sort context.
+- Add `audit()` to inspect existing documents against the collection's Zod schema without writes.
+- Support typed audit filters, scan limits, bounded error samples and AbortSignal cancellation.
+- Validate documents sequentially with asynchronous Zod refinements and always close audit cursors.
+
+### Breaking changes and migration
+
+- Full-document writes now accept Zod input types, rather than output types. Existing
+  calls using the output of a type-changing transform may need to provide its input instead.
+- Validated inserts and replacements persist parsed values, including defaults,
+  transformations and the schema's strip/strict/passthrough policy for unknown fields.
+- Validated inserts send parsed copies. MongoDB-generated identifiers are returned
+  in `insertedId` / `insertedIds` instead of being added to the caller's input objects.
+- `strict: false` continues to forward original CRUD values without parsing.
+  The new versioned write interface always validates its conditional writes.
+
+See [the version 3 migration guide](./docs/migration-v3.md) for examples.
+
 ## 2.0.0 — 2026-11-30
 
 ### Added

@@ -75,7 +75,7 @@ users.updateOne({}, { $min: { "stats.views": "one" } });
 // @ts-expect-error Existing $setOnInsert also checks nested operand types.
 users.updateOne({}, { $setOnInsert: { "profile.address.city": 1 } });
 // @ts-expect-error Unsupported operators are rejected.
-users.updateOne({}, { $push: { tags: "ts" } });
+users.updateOne({}, { $rename: { name: "label" } });
 
 declare const textOnly: SafeUpdate<{ name: string }>;
 // @ts-expect-error A schema with no numeric fields must not allow arbitrary increments.

@@ -1,4 +1,5 @@
 import type { FieldPath, PathValue } from "./paths";
+import type { WithId } from "mongodb";
 
 export const allowedOperators = [
 	"$eq", "$ne", "$in", "$nin", "$exists", "$gt", "$gte", "$lt", "$lte",
@@ -26,7 +27,7 @@ export type FilterOperators<T> = {
 
 /** A MongoDB filter over the known fields of a document. */
 export type TypedFilter<T> = {
-	[Path in FieldPath<T>]?: PathValue<T, Path> | FilterOperators<PathValue<T, Path>>;
+	[Path in FieldPath<WithId<T>>]?: PathValue<WithId<T>, Path> | FilterOperators<PathValue<WithId<T>, Path>>;
 } & {
 	$or?: TypedFilter<T>[];
 	$and?: TypedFilter<T>[];

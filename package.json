@@ -1,10 +1,11 @@
 {
 	"name": "mongo-type-safe",
-	"version": "2.0.0",
+	"version": "3.0.0",
 	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
 	"files": [
 		"dist",
+		"docs",
 		"CHANGELOG.md"
 	],
 	"scripts": {
@@ -12,7 +13,10 @@
 		"build": "tsc",
 		"prepack": "npm run test:types && npm run build",
 		"test:types": "tsc --project tsconfig.type-tests.json",
-		"test:unit": "jest --runInBand --runTestsByPath __tests__/validateFunctions.test.ts __tests__/model.test.ts __tests__/nestedFilters.test.ts __tests__/schemaPaths.test.ts __tests__/nestedUpdates.test.ts"
+		"example": "ts-node --project tsconfig.examples.json examples/quickstart.ts",
+		"example:arrays": "ts-node --project tsconfig.examples.json examples/arrays.ts",
+		"example:versioning": "ts-node --project tsconfig.examples.json examples/versioning.ts",
+		"test:unit": "jest --runInBand --runTestsByPath __tests__/validateFunctions.test.ts __tests__/model.test.ts __tests__/nestedFilters.test.ts __tests__/schemaPaths.test.ts __tests__/nestedUpdates.test.ts __tests__/audit.test.ts __tests__/pagination.test.ts __tests__/database.test.ts __tests__/documents.test.ts __tests__/collection-helpers.test.ts __tests__/arrayUpdates.test.ts __tests__/versioning.test.ts"
 	},
 	"keywords": [
 		"mongodb",
